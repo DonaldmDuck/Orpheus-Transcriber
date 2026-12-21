@@ -38,7 +38,7 @@ This endpoint accepts:
 
 an audio file
 instrument = piano
-Example response: { "status": "success", "filename": "example.mp3", "instrument": "basic_pitch", "midi_filename": "example_transcribed.mid", "midi_url": "/api/download/example_transcribed.mid", "notes": [ { "pitch": "C4", "midi_pitch": 60, "onset": 0.1, "duration": 0.5, "amplitude": 0.8 } ] }
+Example response: { "status": "success", "filename": "example.mp3", "instrument": "basic_pitch", "midi_filename": "example_transcribed.mid", "midi_url": "/api/download/example_transcribed.mid", "settings": { "minimum_note_length_ms": 70.0 }, "notes": [ { "pitch": "C4", "midi_pitch": 60, "onset": 0.1, "duration": 0.5, "amplitude": 0.8 } ] }
 
 Current status: This is a working MVP version. It demonstrates:
 

@@ -5,6 +5,8 @@ from pathlib import Path
 
 from basic_pitch.inference import predict
 
+MINIMUM_NOTE_LENGTH_MS = 70.0
+
 
 def midi_to_note_name(midi_pitch: int) -> str:
     note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -88,7 +90,10 @@ async def transcribe(file):
             temp_file.write(content)
             temp_path = temp_file.name
 
-        _, midi_data, note_events = predict(temp_path)
+        _, midi_data, note_events = predict(
+            temp_path,
+            minimum_note_length=MINIMUM_NOTE_LENGTH_MS,
+        )
 
         midi_path = save_basic_pitch_midi(midi_data, stem)
         midi_filename = Path(midi_path).name
@@ -101,6 +106,9 @@ async def transcribe(file):
             "midi_filename": midi_filename,
             "midi_url": f"/api/download/{midi_filename}",
             "instrument": "basic_pitch",
+            "settings": {
+                "minimum_note_length_ms": MINIMUM_NOTE_LENGTH_MS,
+            },
             "notes": notes,
             "message": "Audio transcription completed",
         }
