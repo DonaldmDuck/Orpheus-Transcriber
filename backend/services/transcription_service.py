@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -54,22 +55,20 @@ def extract_notes_from_basic_pitch(note_events) -> list:
 
     for event in note_events:
         try:
-            pitch = getattr(event, "pitch", None)
-            start = getattr(event, "start", None)
-            end = getattr(event, "end", None)
-            velocity = getattr(event, "velocity", 100)
-
-            if pitch is None or start is None or end is None:
-                continue
+            start, end, pitch, amplitude, *_ = event
+            start = float(start)
+            end = float(end)
+            pitch = int(pitch)
+            amplitude = float(amplitude)
 
             notes.append({
-                "pitch": midi_to_note_name(int(pitch)),
-                "midi_pitch": int(pitch),
-                "onset": round(float(start), 3),
-                "duration": round(float(end - start), 3),
-                "velocity": int(velocity),
+                "pitch": midi_to_note_name(pitch),
+                "midi_pitch": pitch,
+                "onset": round(start, 3),
+                "duration": round(end - start, 3),
+                "amplitude": round(amplitude, 3),
             })
-        except Exception:
+        except (TypeError, ValueError):
             continue
 
     return notes
@@ -77,7 +76,7 @@ def extract_notes_from_basic_pitch(note_events) -> list:
 
 async def transcribe(file):
     original_filename = file.filename or "audio.wav"
-    stem = Path(original_filename).stem or "audio"
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(original_filename).stem).strip("_") or "audio"
     suffix = Path(original_filename).suffix or ".wav"
 
     temp_path = None

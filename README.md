@@ -8,7 +8,7 @@ Frontend lets the user choose an audio file
 Backend accepts the file through an API
 The app returns a JSON response with transcription-like notes
 The current version works with piano only
-The response is mocked for now, but the app structure is ready for a real transcription model later
+The backend uses Spotify Basic Pitch to create real note detections and a MIDI file.
 Stack:
 
 Frontend: React + Vite
@@ -18,11 +18,17 @@ Project structure: project-root/ ├── backend/ │ └── app.py ├─�
 
 How to run:
 
-Backend: From the project root: uvicorn app:app --reload
+Backend: From the project root:
 
-If the backend is stored in a backend folder: uvicorn backend.app:app --reload
+`python -m pip install -r requirements.txt`
 
-Frontend: From the frontend folder: npm install npm run dev
+`python -m uvicorn backend.app:app --reload`
+
+Frontend: From the frontend folder:
+
+`npm install`
+
+`npm run dev`
 
 Then open: http://localhost:5173
 
@@ -32,14 +38,14 @@ This endpoint accepts:
 
 an audio file
 instrument = piano
-Example response: { "status": "success", "filename": "example.mp3", "instrument": "piano", "notes": [ { "pitch": "C4", "duration": 0.5 }, { "pitch": "E4", "duration": 0.5 }, { "pitch": "G4", "duration": 0.5 } ] }
+Example response: { "status": "success", "filename": "example.mp3", "instrument": "basic_pitch", "midi_filename": "example_transcribed.mid", "midi_url": "/api/download/example_transcribed.mid", "notes": [ { "pitch": "C4", "midi_pitch": 60, "onset": 0.1, "duration": 0.5, "amplitude": 0.8 } ] }
 
 Current status: This is a working MVP version. It demonstrates:
 
 file upload flow
 frontend-backend communication
 structured result handling
-The next step is to replace the mocked notes with a real transcription model.
+The remaining work is to add tests, improve transcription accuracy and UX, and support deployment.
 
 Future improvements:
 
