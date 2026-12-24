@@ -1,8 +1,11 @@
 import os
+import re
 import tempfile
 from pathlib import Path
 
 from basic_pitch.inference import predict
+
+MINIMUM_NOTE_LENGTH_MS = 70.0
 
 
 def midi_to_note_name(midi_pitch: int) -> str:
@@ -54,22 +57,20 @@ def extract_notes_from_basic_pitch(note_events) -> list:
 
     for event in note_events:
         try:
-            pitch = getattr(event, "pitch", None)
-            start = getattr(event, "start", None)
-            end = getattr(event, "end", None)
-            velocity = getattr(event, "velocity", 100)
-
-            if pitch is None or start is None or end is None:
-                continue
+            start, end, pitch, amplitude, *_ = event
+            start = float(start)
+            end = float(end)
+            pitch = int(pitch)
+            amplitude = float(amplitude)
 
             notes.append({
-                "pitch": midi_to_note_name(int(pitch)),
-                "midi_pitch": int(pitch),
-                "onset": round(float(start), 3),
-                "duration": round(float(end - start), 3),
-                "velocity": int(velocity),
+                "pitch": midi_to_note_name(pitch),
+                "midi_pitch": pitch,
+                "onset": round(start, 3),
+                "duration": round(end - start, 3),
+                "amplitude": round(amplitude, 3),
             })
-        except Exception:
+        except (TypeError, ValueError):
             continue
 
     return notes
@@ -77,7 +78,7 @@ def extract_notes_from_basic_pitch(note_events) -> list:
 
 async def transcribe(file):
     original_filename = file.filename or "audio.wav"
-    stem = Path(original_filename).stem or "audio"
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(original_filename).stem).strip("_") or "audio"
     suffix = Path(original_filename).suffix or ".wav"
 
     temp_path = None
@@ -89,7 +90,10 @@ async def transcribe(file):
             temp_file.write(content)
             temp_path = temp_file.name
 
-        _, midi_data, note_events = predict(temp_path)
+        _, midi_data, note_events = predict(
+            temp_path,
+            minimum_note_length=MINIMUM_NOTE_LENGTH_MS,
+        )
 
         midi_path = save_basic_pitch_midi(midi_data, stem)
         midi_filename = Path(midi_path).name
@@ -102,6 +106,9 @@ async def transcribe(file):
             "midi_filename": midi_filename,
             "midi_url": f"/api/download/{midi_filename}",
             "instrument": "basic_pitch",
+            "settings": {
+                "minimum_note_length_ms": MINIMUM_NOTE_LENGTH_MS,
+            },
             "notes": notes,
             "message": "Audio transcription completed",
         }
