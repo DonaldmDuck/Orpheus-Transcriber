@@ -1,11 +1,14 @@
+import asyncio
 import os
 import re
+import subprocess
+import sys
 import tempfile
+import uuid
+from collections import defaultdict
 from pathlib import Path
 
-from basic_pitch.inference import predict
-
-MINIMUM_NOTE_LENGTH_MS = 70.0
+import mido
 
 
 def midi_to_note_name(midi_pitch: int) -> str:
@@ -14,105 +17,119 @@ def midi_to_note_name(midi_pitch: int) -> str:
     return f"{note_names[midi_pitch % 12]}{octave}"
 
 
-def note_name_to_midi(note_name: str) -> int:
-    note_map = {
-        "C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5,
-        "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11
-    }
+def get_transkun_device() -> str:
+    configured_device = os.getenv("TRANSKUN_DEVICE")
+    if configured_device:
+        return configured_device
 
-    value = note_name[:-1]
-    octave = int(note_name[-1])
+    import torch
 
-    return note_map[value] + (octave + 1) * 12
+    return "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def save_basic_pitch_midi(midi_data, stem: str) -> str:
-    output_dir = Path(tempfile.gettempdir()) / "orpheus_transcriber"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    midi_path = output_dir / f"{stem}_transcribed.mid"
-
-    if hasattr(midi_data, "write"):
-        try:
-            midi_data.write(str(midi_path))
-            return str(midi_path)
-        except Exception:
-            pass
-
-    if hasattr(midi_data, "save"):
-        try:
-            midi_data.save(str(midi_path))
-            return str(midi_path)
-        except Exception:
-            pass
-
-    raise TypeError("Unsupported Basic Pitch MIDI object. The library returned an unexpected MIDI structure.")
-
-
-def extract_notes_from_basic_pitch(note_events) -> list:
-    if not note_events:
-        return []
-
+def extract_notes_from_midi(midi_path: str) -> list:
+    midi_file = mido.MidiFile(midi_path)
+    tempo = 500_000
+    elapsed_seconds = 0.0
+    active_notes = defaultdict(list)
     notes = []
 
-    for event in note_events:
-        try:
-            start, end, pitch, amplitude, *_ = event
-            start = float(start)
-            end = float(end)
-            pitch = int(pitch)
-            amplitude = float(amplitude)
+    for message in mido.merge_tracks(midi_file.tracks):
+        elapsed_seconds += mido.tick2second(
+            message.time,
+            midi_file.ticks_per_beat,
+            tempo,
+        )
 
-            notes.append({
-                "pitch": midi_to_note_name(pitch),
-                "midi_pitch": pitch,
-                "onset": round(start, 3),
-                "duration": round(end - start, 3),
-                "amplitude": round(amplitude, 3),
-            })
-        except (TypeError, ValueError):
-            continue
+        if message.type == "set_tempo":
+            tempo = message.tempo
+        elif message.type in ("note_on", "note_off"):
+            note_key = (getattr(message, "channel", 0), message.note)
+
+            if message.type == "note_on" and message.velocity > 0:
+                active_notes[note_key].append((elapsed_seconds, message.velocity))
+            elif active_notes[note_key]:
+                onset, velocity = active_notes[note_key].pop(0)
+                notes.append(
+                    {
+                        "pitch": midi_to_note_name(message.note),
+                        "midi_pitch": message.note,
+                        "onset": round(onset, 3),
+                        "duration": round(elapsed_seconds - onset, 3),
+                        "amplitude": round(velocity / 127, 3),
+                    }
+                )
 
     return notes
+
+
+def _run_transkun(audio_path: str, output_path: str, device: str) -> None:
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "transkun.transcribe",
+            audio_path,
+            output_path,
+            "--device",
+            device,
+        ],
+        check=True,
+    )
+
+
+def _transcribe_file(audio_path: str, output_path: str, device: str) -> dict:
+    _run_transkun(audio_path, output_path, device)
+
+    if not Path(output_path).is_file():
+        raise RuntimeError("Transkun completed without creating a MIDI file.")
+
+    return {
+        "midi_path": output_path,
+        "notes": extract_notes_from_midi(output_path),
+    }
 
 
 async def transcribe(file):
     original_filename = file.filename or "audio.wav"
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(original_filename).stem).strip("_") or "audio"
     suffix = Path(original_filename).suffix or ".wav"
-
-    temp_path = None
+    output_dir = Path(tempfile.gettempdir()) / "orpheus_transcriber"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    midi_path = output_dir / f"{stem}_{uuid.uuid4().hex[:8]}_transcribed.mid"
+    audio_path = None
 
     try:
         content = await file.read()
 
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-            temp_file.write(content)
-            temp_path = temp_file.name
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as audio_file:
+            audio_file.write(content)
+            audio_path = audio_file.name
 
-        _, midi_data, note_events = predict(
-            temp_path,
-            minimum_note_length=MINIMUM_NOTE_LENGTH_MS,
+        device = await asyncio.to_thread(get_transkun_device)
+        result = await asyncio.to_thread(
+            _transcribe_file,
+            audio_path,
+            str(midi_path),
+            device,
         )
 
-        midi_path = save_basic_pitch_midi(midi_data, stem)
-        midi_filename = Path(midi_path).name
-
-        notes = extract_notes_from_basic_pitch(note_events)
+        midi_filename = Path(result["midi_path"]).name
 
         return {
             "status": "success",
             "filename": original_filename,
             "midi_filename": midi_filename,
             "midi_url": f"/api/download/{midi_filename}",
-            "instrument": "basic_pitch",
+            "instrument": "transkun",
             "settings": {
-                "minimum_note_length_ms": MINIMUM_NOTE_LENGTH_MS,
+                "model": "Transkun 2.0.1",
+                "device": device,
             },
-            "notes": notes,
+            "notes": result["notes"],
             "message": "Audio transcription completed",
         }
 
     finally:
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
+        if audio_path and os.path.exists(audio_path):
+            os.remove(audio_path)

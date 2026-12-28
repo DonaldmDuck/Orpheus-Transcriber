@@ -2,4 +2,5 @@ fastapi
 uvicorn
 python-multipart
 mido==1.3.2
-basic-pitch
+setuptools<81
+transkun==2.0.1
