@@ -1,58 +1,80 @@
-AI Audio Transcription MVP
+# Orpheus Transcriber
 
-This project is a small full-stack application for uploading an audio file and receiving a transcription-style result. It is designed as an MVP to test the full flow: upload, process, and return structured output.
+A piano transcription prototype with a React/Vite frontend and FastAPI backend. The backend uses Transkun 2.0.1 to produce a MIDI file and note events from an uploaded audio recording.
 
-What it does:
+## Requirements
 
-Frontend lets the user choose an audio file
-Backend accepts the file through an API
-The app returns a JSON response with transcription-like notes
-The current version works with piano only
-The backend uses Spotify Basic Pitch to create real note detections and a MIDI file.
-Stack:
+- Python 3.10
+- Node.js and npm
+- On Windows, Visual Studio C++ Build Tools may be needed to install Transkun's `ncls` dependency.
 
-Frontend: React + Vite
-Backend: FastAPI
-Languages: Python, JavaScript
-Project structure: project-root/ ├── backend/ │ └── app.py ├── frontend/ │ ├── src/ │ ├── package.json │ └── ... ├── README.md ├── requirements.txt └── .gitignore
+## Setup on Windows
 
-How to run:
+From the repository root, create a Python environment and install the backend dependencies:
 
-Backend: From the project root:
+```powershell
+py -3.10 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-`python -m pip install -r requirements.txt`
+Install the frontend dependencies:
 
-`python -m uvicorn backend.app:app --reload`
+```powershell
+cd frontend
+npm install
+cd ..
+```
 
-Frontend: From the frontend folder:
+By default, Transkun uses CUDA when the installed PyTorch build can access an NVIDIA GPU; otherwise, it uses the CPU. To use an NVIDIA GPU, install matching CUDA-enabled PyTorch and TorchAudio builds before the requirements:
 
-`npm install`
+```powershell
+.\.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128 torchaudio==2.11.0+cu128
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-`npm run dev`
+The CUDA PyTorch download is several gigabytes. Set `TRANSKUN_DEVICE=cpu` or `TRANSKUN_DEVICE=cuda` to override automatic device selection.
 
-Then open: http://localhost:5173
+## Start the app
 
-API: POST /api/transcribe
+Double-click `start-app.bat` to start the backend and frontend in separate terminal windows and open the app at http://localhost:5173. To make a desktop shortcut, right-click `start-app.bat` and choose **Show more options > Send to > Desktop (create shortcut)**.
 
-This endpoint accepts:
+To start the services manually instead:
 
-an audio file
-instrument = piano
-Example response: { "status": "success", "filename": "example.mp3", "instrument": "basic_pitch", "midi_filename": "example_transcribed.mid", "midi_url": "/api/download/example_transcribed.mid", "settings": { "minimum_note_length_ms": 70.0 }, "notes": [ { "pitch": "C4", "midi_pitch": 60, "onset": 0.1, "duration": 0.5, "amplitude": 0.8 } ] }
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.app:app --reload
+```
 
-Current status: This is a working MVP version. It demonstrates:
+In another terminal:
 
-file upload flow
-frontend-backend communication
-structured result handling
-The remaining work is to add tests, improve transcription accuracy and UX, and support deployment.
+```powershell
+cd frontend
+npm run dev
+```
 
-Future improvements:
+## API
 
-real AI transcription
-support for more instruments
-improved UI
-better error handling
-tests
-deployment
-Notes: This project is intended as a working prototype for demonstration and further development.
+`POST /api/transcribe` accepts an audio file (`.mp3`, `.wav`, or `.m4a`) and `instrument=piano`. It returns note events and a URL for downloading the generated MIDI:
+
+```json
+{
+  "status": "success",
+  "filename": "example.mp3",
+  "midi_filename": "example_transcribed.mid",
+  "midi_url": "/api/download/example_transcribed.mid",
+  "instrument": "transkun",
+  "settings": {
+    "model": "Transkun 2.0.1",
+    "device": "cuda"
+  },
+  "notes": [
+    {
+      "pitch": "C4",
+      "midi_pitch": 60,
+      "onset": 0.1,
+      "duration": 0.5,
+      "amplitude": 0.8
+    }
+  ]
+}
+```
